@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cerebrum Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #fafafa;
+            color: #111827;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+
+        .subtitle {
+            color: #6b7280;
+            font-size: 1.1em;
+            font-weight: 400;
+        }
+
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+
+        @media (max-width: 1024px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: #ffffff;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 24px;
+        }
+
+        .card-title {
+            font-size: 1.125rem;
+            margin-bottom: 16px;
+            color: #111827;
+            font-weight: 600;
+        }
+
+        .video-container {
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            aspect-ratio: 4/3;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .metric {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            padding: 16px;
+            border-radius: 6px;
+        }
+
+        .metric-label {
+            font-size: 0.875rem;
+            color: #6b7280;
+            margin-bottom: 8px;
+            font-weight: 500;
+        }
+
+        .metric-value {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: #111827;
+            font-family: ui-monospace, 'Courier New', monospace;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        select, button {
+            padding: 8px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            background: #ffffff;
+            color: #111827;
+            font-size: 0.875rem;
+            cursor: pointer;
+        }
+
+        select {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        select option {
+            background: #ffffff;
+            color: #111827;
+        }
+
+        button {
+            background: #111827;
+            border: 1px solid #111827;
+            color: #ffffff;
+            font-weight: 500;
+            min-width: 80px;
+        }
+
+        button:hover {
+            background: #374151;
+            border-color: #374151;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            background: #9ca3af;
+            border-color: #9ca3af;
+        }
+
+        .reasoning-box {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            padding: 16px;
+            font-family: ui-monospace, 'Courier New', monospace;
+            font-size: 0.875rem;
+            line-height: 1.6;
+            max-height: 400px;
+            overflow-y: auto;
+            color: #111827;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <p class="subtitle">RL Agent Diagnostic Dashboard</p>
+        </header>
+
+        <div class="main-grid">
+            <div class="card">
+                <div class="card-title">Episode</div>
+                <div class="video-container">
+                    <video id="video" controls style="width: 100%; height: 100%; background: #000;">
+                        <source id="videoSource" type="video/mp4">
+                    </video>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Controls & Metrics</div>
+
+                <div class="controls">
+                    <select id="episodeSelect">
+                        <option value="">-- Select Episode --</option>
+                    </select>
+                    <button id="playBtn" onclick="playEpisode()">Play ▶</button>
+                </div>
+
+                <div class="metrics-grid">
+                    <div class="metric">
+                        <div class="metric-label">Step</div>
+                        <div class="metric-value" id="step">0</div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label">Reward</div>
+                        <div class="metric-value" id="reward">0.000</div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label">Total Reward</div>
+                        <div class="metric-value" id="cumReward">0.000</div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label">Distance to Goal</div>
+                        <div class="metric-value" id="distance">0.000</div>
+                    </div>
+                </div>
+
+                <div class="card-title">Analysis</div>
+                <div class="reasoning-box" id="reasoningBox">
+                    [Loading episodes...]
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function getBasePath() {
+            const path = window.location.pathname;
+            if (path.includes('/proxy/')) {
+                const match = path.match(/^(\/proxy\/\d+)/);
+                if (match) {
+                    return match[1];
+                }
+            }
+            return '';
+        }
+
+        const API_BASE = getBasePath();
+
+        const video = document.getElementById('video');
+        const videoSource = document.getElementById('videoSource');
+        let isRunning = false;
+        let episodes = [];
+        let currentMetrics = {};
+        let fps = 10;
+        let reasoningEventSource = null;
+
+        window.addEventListener('load', loadEpisodes);
+
+        async function loadEpisodes() {
+            try {
+                const response = await fetch(`${API_BASE}/api/playback/load?t=` + Date.now());
+                const data = await response.json();
+                episodes = data.episodes || [];
+
+                const select = document.getElementById('episodeSelect');
+                select.innerHTML = '<option value="">-- Select Episode --</option>';
+
+                episodes.forEach((ep, idx) => {
+                    const option = document.createElement('option');
+                    option.value = idx;
+                    option.textContent = `${ep.id} - Reward: ${ep.total_reward.toFixed(2)} ${ep.success ? '✓' : '✗'}`;
+                    select.appendChild(option);
+                });
+
+                if (episodes.length > 0) {
+                    document.getElementById('reasoningBox').innerHTML = `[${episodes.length} episodes available]`;
+                } else {
+                    document.getElementById('reasoningBox').innerHTML = '[No episodes found in ./outputs]';
+                }
+            } catch (error) {
+                document.getElementById('reasoningBox').innerHTML = `Error: ${error.message}`;
+            }
+        }
+
+        let currentEpisodeId = null;
+
+        async function playEpisode() {
+            const select = document.getElementById('episodeSelect');
+            if (!select.value) {
+                alert('Select an episode');
+                return;
+            }
+
+            const idx = parseInt(select.value);
+            const episode = episodes[idx];
+            
+            if (currentEpisodeId !== episode.id) {
+                resetEpisode();
+                currentEpisodeId = episode.id;
+            }
+
+            isRunning = true;
+            document.getElementById('playBtn').disabled = true;
+
+            try {
+                await fetch(`${API_BASE}/api/playback/start_episode?episode_id=${idx}`, { method: 'POST' });
+
+                const videoUrl = `${API_BASE}/api/playback/video?episode_id=${episode.id}`;
+                if (videoSource.src !== videoUrl) {
+                    videoSource.src = videoUrl;
+                    video.load();
+                }
+
+                document.getElementById('cumReward').textContent = episode.total_reward.toFixed(3);
+                
+                REASONING_INTERVAL_STEPS = Math.max(10, Math.floor(episode.steps / 4));
+                
+                document.getElementById('reasoningBox').innerHTML = 'Thinking...';
+
+                video.playbackRate = 0.5;
+                video.play();
+
+                video.addEventListener('timeupdate', updateMetricsAndReasoning, { once: false });
+            } catch (error) {
+                document.getElementById('reasoningBox').innerHTML = `Error: ${error.message}`;
+                stopEpisode();
+            }
+        }
+
+        function connectReasoningStream() {
+            if (reasoningEventSource) {
+                console.log('Closing existing EventSource');
+                reasoningEventSource.close();
+            }
+            
+            const streamUrl = `${API_BASE}/api/playback/stream`;
+            console.log('🔌 Connecting to SSE stream:', streamUrl);
+            
+            try {
+                reasoningEventSource = new EventSource(streamUrl);
+                console.log('EventSource created, readyState:', reasoningEventSource.readyState);
+                console.log('EventSource url:', reasoningEventSource.url);
+                
+                reasoningEventSource.addEventListener('open', () => {
+                    console.log('✅ EventSource OPEN event fired!');
+                });
+                
+                reasoningEventSource.addEventListener('error', (e) => {
+                    console.error('❌ EventSource ERROR event fired!', e);
+                    console.error('ReadyState after error:', reasoningEventSource.readyState);
+                });
+                
+                reasoningEventSource.addEventListener('message', (e) => {
+                    console.log('📨 EventSource MESSAGE event fired!', e.data.substring(0, 50));
+                });
+                
+                reasoningEventSource.onopen = () => {
+                    console.log('✅ Reasoning stream OPENED (onopen)!');
+                    document.getElementById('reasoningBox').innerHTML = 
+                        '<span style="color: #6b7280;">Stream connected, waiting for data...</span>';
+                };
+                
+                reasoningEventSource.onmessage = (event) => {
+                    try {
+                const data = JSON.parse(event.data);
+                        console.log('SSE data received:', data);
+                        
+                        if (data.type === 'connected') {
+                            console.log('SSE stream connected successfully');
+                            document.getElementById('reasoningBox').innerHTML = 
+                                '<span style="color: #6b7280;">Connecting to analysis stream...</span>';
+                        } else if (data.type === 'step') {
+                            console.log('STEP EVENT - reasoning:', data.reasoning ? data.reasoning.substring(0, 50) : 'NONE');
+                            
+                            if (data.reasoning) {
+                                const reasoningBox = document.getElementById('reasoningBox');
+                                console.log('Updating reasoningBox, element exists:', !!reasoningBox);
+                                
+                                const hasFullReasoning = data.reasoning.includes('\n\n');
+                                
+                                if (hasFullReasoning) {
+                                    console.log('✨✨✨ FULL SLM REASONING for step:', data.metrics?.step);
+                                    reasoningBox.innerHTML = 
+                                        '<div style="padding: 8px; background: #f3f4f6; border-radius: 4px; color: #111827;">' +
+                                        data.reasoning.replace(/\n/g, '<br>') +
+                                        '</div>';
+                                } else {
+                                    console.log('→ Step info for step:', data.metrics?.step);
+                                    reasoningBox.innerHTML = 
+                                        '<div style="opacity: 0.7; color: #6b7280;">' +
+                                        data.reasoning.replace(/\n/g, '<br>') +
+                                        '</div>';
+                                }
+                                
+                                console.log('Updated reasoningBox.innerHTML:', reasoningBox.innerHTML.substring(0, 100));
+                            } else {
+                                console.warn('NO REASONING IN STEP DATA!');
+                            }
+                        } else if (data.type === 'done') {
+                            console.log('Reasoning stream completed');
+                            document.getElementById('reasoningBox').innerHTML += 
+                                '<br><span style="color: #6b7280;">[Analysis complete]</span>';
+                            if (reasoningEventSource) {
+                                reasoningEventSource.close();
+                                reasoningEventSource = null;
+                            }
+                        } else if (data.type === 'error') {
+                            console.error('Reasoning stream error:', data.message);
+                            document.getElementById('reasoningBox').innerHTML = 
+                                `<span style="color: #dc2626;">Error: ${data.message}</span>`;
+                        }
+                    } catch (e) {
+                        console.error('Error parsing reasoning data:', e, event.data);
+                    }
+                };
+                
+                reasoningEventSource.onerror = (error) => {
+                    console.error('❌ Reasoning stream ERROR:', error);
+                    console.error('ReadyState:', reasoningEventSource?.readyState);
+                    document.getElementById('reasoningBox').innerHTML = 
+                        '<span style="color: #dc2626;">Stream error - check console</span>';
+                    if (reasoningEventSource) {
+                        reasoningEventSource.close();
+                        reasoningEventSource = null;
+                    }
+                };
+                
+                setTimeout(() => {
+                    console.log('EventSource state after 1 second:', {
+                        readyState: reasoningEventSource?.readyState,
+                        url: reasoningEventSource?.url,
+                        readyStateText: ['CONNECTING', 'OPEN', 'CLOSED'][reasoningEventSource?.readyState]
+                    });
+                }, 1000);
+                
+                setTimeout(() => {
+                    console.log('EventSource state after 3 seconds:', {
+                        readyState: reasoningEventSource?.readyState,
+                        readyStateText: ['CONNECTING', 'OPEN', 'CLOSED'][reasoningEventSource?.readyState]
+                    });
+                    
+                    if (reasoningEventSource?.readyState === 2) {
+                        console.error('⚠️ EventSource CLOSED without opening!');
+                        document.getElementById('reasoningBox').innerHTML = 
+                            '<span style="color: #dc2626;">Connection failed - SSE not supported through proxy?</span>';
+                    }
+                }, 3000);
+            } catch (error) {
+                console.error('Failed to connect reasoning stream:', error);
+                document.getElementById('reasoningBox').innerHTML = 
+                    '<span style="color: #dc2626;">Error creating EventSource: ' + error.message + '</span>';
+            }
+        }
+
+        let lastReasoningStep = -1;
+        let lastReasoningUpdate = 0;
+        let REASONING_INTERVAL_STEPS = 10;
+        const REASONING_MIN_INTERVAL_MS = 3000;
+        let typingTimeout = null;
+        
+        function typeText(element, text, speed = 5) {
+            if (typingTimeout) {
+                clearTimeout(typingTimeout);
+            }
+            
+            element.innerHTML = '';
+            let index = 0;
+            let inTag = false;
+            
+            function type() {
+                if (index < text.length) {
+                    const char = text[index];
+                    
+                    if (char === '<') {
+                        inTag = true;
+                        let tagEnd = text.indexOf('>', index);
+                        if (tagEnd !== -1) {
+                            element.innerHTML += text.substring(index, tagEnd + 1);
+                            index = tagEnd + 1;
+                        } else {
+                            element.innerHTML += char;
+                            index++;
+                        }
+                        inTag = false;
+                    } else {
+                        element.innerHTML += char;
+                        index++;
+                    }
+                    
+                    typingTimeout = setTimeout(type, inTag ? 0 : speed);
+                }
+            }
+            
+            type();
+        }
+        
+        async function updateMetricsAndReasoning() {
+            const currentTime = video.currentTime;
+            const frameNum = Math.floor(currentTime * fps);
+            const totalFrames = Math.floor(video.duration * fps);
+
+            document.getElementById('step').textContent = frameNum;
+
+            const select = document.getElementById('episodeSelect');
+            if (select.value !== '') {
+                const episode = episodes[parseInt(select.value)];
+                document.getElementById('cumReward').textContent = episode.total_reward.toFixed(3);
+                
+                const now = Date.now();
+                const timeSinceLastUpdate = now - lastReasoningUpdate;
+                const shouldUpdate = frameNum > 0 && 
+                                    frameNum % REASONING_INTERVAL_STEPS === 0 && 
+                                    frameNum !== lastReasoningStep &&
+                                    timeSinceLastUpdate >= REASONING_MIN_INTERVAL_MS;
+                
+                if (shouldUpdate) {
+                    lastReasoningStep = frameNum;
+                    lastReasoningUpdate = now;
+                    
+                    try {
+                        const response = await fetch(`${API_BASE}/api/playback/reasoning?episode_id=${episode.id}&step=${frameNum}`);
+                        const data = await response.json();
+                        
+                        if (data.status === 'ok') {
+                            if (data.metrics) {
+                                document.getElementById('reward').textContent = data.metrics.reward.toFixed(3);
+                                document.getElementById('distance').textContent = data.metrics.distance_to_goal.toFixed(3);
+                            }
+                            
+                            if (data.reasoning && data.reasoning !== null && !data.reasoning.includes('Step out of range') && !data.reasoning.includes('Error:')) {
+                                console.log('✨ Got reasoning for step', frameNum);
+                                const reasoningBox = document.getElementById('reasoningBox');
+                                const formattedText = data.reasoning.replace(/\n/g, '<br>');
+                                const container = document.createElement('div');
+                                container.style.cssText = 'padding: 12px; background: #f3f4f6; border-radius: 6px; color: #111827; line-height: 1.6; font-size: 14px;';
+                                reasoningBox.innerHTML = '';
+                                reasoningBox.appendChild(container);
+                                typeText(container, formattedText, 5);
+                            }
+                        }
+                    } catch (error) {
+                        console.error('Error fetching reasoning:', error);
+                    }
+                } else {
+                    try {
+                        const response = await fetch(`${API_BASE}/api/playback/metrics?episode_id=${episode.id}&step=${frameNum}`);
+                        const data = await response.json();
+                        
+                        if (data.status === 'ok' && data.metrics) {
+                            document.getElementById('reward').textContent = data.metrics.reward.toFixed(3);
+                            document.getElementById('distance').textContent = data.metrics.distance_to_goal.toFixed(3);
+                        }
+                    } catch (error) {
+                    }
+                }
+            }
+
+            if (video.ended && isRunning) {
+                isRunning = false;
+                document.getElementById('playBtn').disabled = false;
+                
+                const select = document.getElementById('episodeSelect');
+                if (select.value !== '') {
+                    const episode = episodes[parseInt(select.value)];
+                    const totalFrames = Math.floor(video.duration * fps);
+                    const finalStep = Math.max(0, totalFrames - 1);
+                    
+                    try {
+                        const response = await fetch(`${API_BASE}/api/playback/metrics?episode_id=${episode.id}&step=${finalStep}`);
+                        const data = await response.json();
+                        
+                        if (data.status === 'ok' && data.metrics) {
+                    document.getElementById('step').textContent = data.metrics.step;
+                    document.getElementById('reward').textContent = data.metrics.reward.toFixed(3);
+                    document.getElementById('distance').textContent = data.metrics.distance_to_goal.toFixed(3);
+                        }
+                    } catch (error) {
+                    }
+                }
+            }
+        }
+
+        function stopEpisode() {
+            isRunning = false;
+            video.pause();
+            video.playbackRate = 1.0;
+            lastReasoningStep = -1;
+            lastReasoningUpdate = 0;
+
+            document.getElementById('playBtn').disabled = false;
+        }
+        
+        function resetEpisode() {
+            video.pause();
+            video.currentTime = 0;
+            videoSource.src = '';
+            video.playbackRate = 1.0;
+            lastReasoningStep = -1;
+            lastReasoningUpdate = 0;
+            
+            document.getElementById('step').textContent = '0';
+            document.getElementById('reward').textContent = '0.000';
+            document.getElementById('distance').textContent = '0.000';
+            document.getElementById('reasoningBox').innerHTML = '[Select and play an episode]';
+        }
+    </script>
+</body>
+</html>
